@@ -2,7 +2,14 @@ import "server-only";
 
 import { z } from "zod";
 import { getDatabase } from "./db";
-import { authorize, DataError, pagination, parse, type Page } from "./shared";
+import {
+  authorizeIdentity,
+  authorizeOrganizer,
+  DataError,
+  pagination,
+  parse,
+  type Page,
+} from "./shared";
 
 const eventIdSchema = z.string().uuid("Use a valid event ID.");
 const eventSchema = z
@@ -43,7 +50,7 @@ export type CheckIn = {
 };
 
 export async function createEvent(input: NewEvent): Promise<AttendanceEvent> {
-  await authorize();
+  await authorizeOrganizer();
   const data = parse(eventSchema, input);
   const db = await getDatabase();
   const row = await db
@@ -59,7 +66,7 @@ export async function createEvent(input: NewEvent): Promise<AttendanceEvent> {
 export async function listEvents(
   options: Page = {},
 ): Promise<AttendanceEvent[]> {
-  await authorize();
+  await authorizeIdentity();
   const { limit, offset } = parse(pagination, options);
   const db = await getDatabase();
   const { results } = await db
@@ -72,7 +79,7 @@ export async function listEvents(
 }
 
 export async function getEvent(id: string): Promise<AttendanceEvent | null> {
-  await authorize();
+  await authorizeIdentity();
   parse(eventIdSchema, id);
   const db = await getDatabase();
   return db
@@ -85,6 +92,7 @@ export async function listAttendance(
   eventId: string,
   options: Page = {},
 ): Promise<CheckIn[]> {
+  await authorizeOrganizer();
   if (!(await getEvent(eventId))) throw new DataError(404, "Event not found.");
   const { limit, offset } = parse(pagination, options);
   const db = await getDatabase();

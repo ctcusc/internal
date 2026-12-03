@@ -3,7 +3,7 @@ import {
   listEvents,
   type NewEvent,
 } from "@/server/data/attendance";
-import { authorize, pageFromRequest } from "@/server/data/shared";
+import { authorizeOrganizer, pageFromRequest } from "@/server/data/shared";
 import { dataError, json, readData } from "@/server/data/api-utils";
 
 export async function GET(request: Request) {
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   try {
-    await authorize();
+    await authorizeOrganizer();
     return json(
       { event: await createEvent((await readData(request)) as NewEvent) },
       201,

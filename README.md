@@ -19,6 +19,26 @@ Set `SITE_PASSWORD` (12+ characters) and `SESSION_SECRET` (32+ characters) in `.
 pnpm dev
 ```
 
+## Google sign-in
+
+USC Google sign-in uses the OpenID Connect authorization-code flow with PKCE, state, and a nonce. The flow uses [`oauth4webapi`](https://github.com/panva/oauth4webapi), which is Worker-compatible. It checks the state (login CSRF), exchanges the code with the PKCE verifier, and validates the ID token (signature, issuer, audience, expiry, nonce). The server then accepts it only when `email_verified` is true, the email is `@usc.edu`, and the `hd` claim is `usc.edu`. The signed-in identity (Google account ID `sub`, name, email) is stored in an HTTP-only, eight-hour session cookie signed with `SESSION_SECRET`.
+
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from a Google OAuth web client whose authorized redirect URIs include `<origin>/api/auth/google/callback` for every origin that signs in (local: `http://localhost:3000`).
+
+- `GET /api/auth/google?next=/path` starts sign-in; failures return to `/?error=google_sign_in_failed`.
+- Server code calls `getIdentity()` or `requireIdentity(returnTo)` from `@/server/auth/server`.
+- The club-password session is separate and is retired by the sign-in UI issue; it is never accepted as a Google identity.
+
+### Attendance organizers (CTC-59)
+
+Set `CTC_ORGANIZER_EMAILS` to a comma-separated list of organizers' verified USC Google email addresses, for example `organizer1@usc.edu,organizer2@usc.edu`. Matching uses whole addresses, ignores case and surrounding whitespace, and grants no organizer access when the list is empty or unset.
+
+- For local Next.js development, set it in `.env.local` and restart `pnpm dev`.
+- For production, update the `CTC_ORGANIZER_EMAILS` secret under **Cloudflare → Workers & Pages → ctc-internal → Settings → Variables and Secrets**, or run `pnpm exec wrangler secret put CTC_ORGANIZER_EMAILS --name ctc-internal`. Enter the full updated list when prompted. The new Worker version uses the updated list for existing sessions as well. To remove all organizer access, delete the secret.
+- For a deployed PR preview with Google OAuth configured, run `pnpm exec wrangler preview secret put CTC_ORGANIZER_EMAILS --worker-name ctc-internal --name pr-<number>`.
+
+Event pages should use `requireIdentity(returnTo)` and pass that identity to the server-only `isOrganizer(identity)` from `@/server/auth/organizers`. Use the result to show event creation and to load and render past-event rosters. Ordinary USC users can still see event details and check in. The API and data helpers enforce access independently of the page.
+
 ## Commands
 
 - `pnpm check` — formatting, lint, types, and tests
@@ -78,26 +98,30 @@ for the CTC Cloudflare account.
 
 ### Endpoints
 
-All endpoints require the existing club login cookie. They are intended for
-same-origin pages in this app. All signed-in members share access; this is not
-individual identity verification or per-role authorization.
+Link endpoints use the existing club login cookie. Event endpoints require a
+verified USC Google session. Creating events and reading attendance rosters
+also require organizer access. All endpoints are intended for same-origin pages
+in this app.
 
-| Method | Path                         | Read/write                            |
-| ------ | ---------------------------- | ------------------------------------- |
-| GET    | `/api/links`                 | List saved links                      |
-| GET    | `/api/links/:code`           | Read one link                         |
-| POST   | `/api/links`                 | Save `{ code, url, title? }`          |
-| GET    | `/api/events`                | List events                           |
-| GET    | `/api/events/:id`            | Read one event                        |
-| POST   | `/api/events`                | Save `{ name, starts_at, location? }` |
-| GET    | `/api/events/:id/attendance` | List check-ins                        |
-| POST   | `/api/events/:id/attendance` | Save `{ name, email }`                |
+| Method | Path                         | Read/write                       |
+| ------ | ---------------------------- | -------------------------------- |
+| GET    | `/api/links`                 | List saved links                 |
+| GET    | `/api/links/:code`           | Read one link                    |
+| POST   | `/api/links`                 | Save `{ code, url, title? }`     |
+| GET    | `/api/events`                | List events                      |
+| GET    | `/api/events/:id`            | Read one event                   |
+| POST   | `/api/events`                | Create event (organizers only)   |
+| GET    | `/api/events/:id/attendance` | List check-ins (organizers only) |
+| POST   | `/api/events/:id/attendance` | Save `{ name, email }`           |
+
+Create events with `{ name, starts_at, location? }`. CTC-60 owns moving the
+check-in payload to the Google identity and recording the stable account ID.
 
 List endpoints accept `?limit=50&offset=0` (maximum limit 100). Responses wrap
 results in `links`, `link`, `events`, `event`, `attendance`, or `checkIn`.
 Dates are ISO 8601 strings. Send writes as `application/json` (maximum 16 KiB).
 Errors return `{ error: "..." }`: 400 invalid input, 401 sign-in required,
-403 cross-origin write, 404 missing record, 409 duplicate code,
+403 organizer access required or cross-origin write, 404 missing record, 409 duplicate code,
 413 oversized body, 415 incorrect content type, or 503 unavailable database.
 
 Example from a signed-in page:
