@@ -1,7 +1,8 @@
 import "server-only";
 
 import { z } from "zod";
-import { getClubSession } from "@/server/auth/server";
+import { isOrganizer } from "@/server/auth/organizers";
+import { getClubSession, getIdentity } from "@/server/auth/server";
 
 export class DataError extends Error {
   constructor(
@@ -14,6 +15,18 @@ export class DataError extends Error {
 
 export async function authorize() {
   if (!(await getClubSession())) throw new DataError(401, "Sign in first.");
+}
+
+export async function authorizeIdentity() {
+  const identity = await getIdentity();
+  if (!identity)
+    throw new DataError(401, "Sign in with your USC Google account.");
+  return identity;
+}
+
+export async function authorizeOrganizer() {
+  if (!isOrganizer(await getIdentity()))
+    throw new DataError(403, "CTC organizer access required.");
 }
 
 export function parse<T, I>(
